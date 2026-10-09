@@ -10,14 +10,12 @@ it.each([false, true])('retains configuration diagnostics when the route is acti
   expect(joinProviderDirectory(active ? [{ id: 'openai', name: 'openai' }] : [], [{
     provider: 'openai', displayName: 'openai', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'],
     error: 'catalog unavailable',
-  }], passthroughLabel)).toEqual([{
+  }])).toEqual([{
     provider: 'openai', displayName: 'openai', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'],
     active, error: 'catalog unavailable',
   }])
 })
 
-/** The label these specs pass through: provider rows keep the host's own names. */
-const passthroughLabel = (_provider: string, displayName: string): string => displayName
 it('places account and official before third-party providers', () => {
   const providers = ['custom', 'deepseek-official', 'deepseek-account', 'openai']
   const directory = providers.map(provider => ({
@@ -145,7 +143,7 @@ function api(overrides: {
 describe('ModelsSettingsStore', () => {
   it('joins rows with configured, removable, and credential state', async () => {
     const { ctx, mirror, seenRefs } = api()
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
     await store.load()
     const state = store.store.getSnapshot()
     expect(state.status).toBe('ready')
@@ -175,7 +173,7 @@ describe('ModelsSettingsStore', () => {
 
   it('degrades the credential badge, not the page, when the credential domain fails', async () => {
     const { ctx, mirror } = api({ describeCredentials: () => Promise.resolve(remoteFail('no provider')) })
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
     await store.load()
     const state = store.store.getSnapshot()
     expect(state.status).toBe('ready')
@@ -185,11 +183,11 @@ describe('ModelsSettingsStore', () => {
 
   it('surfaces a directory failure and keeps the last good rows', async () => {
     const { ctx, mirror } = api()
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
     await store.load()
     expect(store.store.getSnapshot().rows).toHaveLength(4)
     const broken = api({ providers: () => Promise.resolve(fail('directory down')) })
-    const failing = new ModelsSettingsStore(broken.ctx, settingsSchema, broken.mirror, passthroughLabel)
+    const failing = new ModelsSettingsStore(broken.ctx, settingsSchema, broken.mirror)
     await failing.load()
     expect(failing.store.getSnapshot()).toMatchObject({ status: 'error', error: 'directory down' })
     // The first store's snapshot is untouched by the second's failure.
@@ -202,7 +200,7 @@ describe('ModelsSettingsStore', () => {
       llm: { listConfigurableProviders: () => Promise<RemoteAnswer<never>> }
     }).llm
     llm.listConfigurableProviders = () => Promise.resolve(remoteFail<never>('configuration directory down'))
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
 
     await store.load()
 
@@ -225,7 +223,7 @@ describe('ModelsSettingsStore', () => {
         return ok({ providers: DIRECTORY })
       },
     })
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
     const first = store.load()
     const second = store.load()
     release?.()
@@ -407,7 +405,7 @@ describe('edge joins', () => {
         ] as never,
       })),
     })
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
     await store.load()
     const state = store.store.getSnapshot()
     expect(state.rows[0]).toMatchObject({ configured: true, removable: false })
@@ -430,7 +428,7 @@ describe('edge joins', () => {
         Object.fromEntries(refs.map(ref => [ref, { configured: true, writable: true }])),
       )),
     })
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
     await store.load()
     // The dormant row names no reference, so the join asks about the page's
     // own derived <ROUTE>_API_KEY — what the editor would display for it.
@@ -441,25 +439,23 @@ describe('edge joins', () => {
     expect(state.rows[0]?.derivedCredential).toMatchObject({ configured: true })
   })
 
-  it('surfaces a settings describe failure', async () => {
-    const { ctx, mirror } = api({ describeSettings: () => Promise.resolve(remoteFail('settings down')) })
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+  it('recovers the provider directory when an initial settings failure is retried', async () => {
+    let settingsCall = 0
+    const { ctx, mirror } = api({
+      describeSettings: () => Promise.resolve(++settingsCall === 1
+        ? remoteFail('settings down')
+        : remoteOk({ writable: true, hasDocument: false, namespaces: NAMESPACES })),
+    })
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
     await store.load()
     expect(store.store.getSnapshot()).toMatchObject({ status: 'error', error: 'settings down' })
-  })
-
-  it('reports a terminally unavailable settings mirror precisely', async () => {
-    const { ctx } = api()
-    const store = new ModelsSettingsStore(
-      ctx,
-      settingsSchema,
-      new SettingsDescribeMirror(ctx, 'memory'),
-      passthroughLabel,
-    )
     await store.load()
-    expect(store.store.getSnapshot()).toMatchObject({
-      status: 'error',
-      error: 'settings are unavailable in this browser',
+    const state = store.store.getSnapshot()
+    expect(state).toMatchObject({ status: 'ready', error: null, writable: true })
+    expect(state.rows.find(row => row.entry.provider === 'openai')).toMatchObject({
+      configured: true,
+      apiKeyEnv: 'OPENAI_API_KEY',
+      credential: { configured: true, writable: true },
     })
   })
 
@@ -473,7 +469,7 @@ describe('edge joins', () => {
           : remoteFail('settings refresh down'))
       },
     })
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
     await store.load()
     await mirror.load()
     expect(mirror.getSnapshot().error).toBe('settings refresh down')
@@ -496,7 +492,7 @@ describe('edge joins', () => {
         return ok({ providers: DIRECTORY })
       },
     })
-    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror, passthroughLabel)
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
     const first = store.load()
     const second = store.load()
     await second
