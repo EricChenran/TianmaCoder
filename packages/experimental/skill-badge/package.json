@@ -21,6 +21,8 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "icon.svg",
+    "locale/*.json",
     "lib/index.js",
     "assets",
     "lib/types/**/*.d.ts"
