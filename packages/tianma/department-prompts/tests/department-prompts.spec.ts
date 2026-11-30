@@ -141,8 +141,12 @@ describe('@tianma/dsh-department-prompts', () => {
     expect(text).toContain('不得未经询问就开并行')
     // Every work-order item must end up with its own row.
     expect(text).toContain('**逐项对上**')
-    // The status vocabulary is closed and never flattered.
-    expect(text).toContain('`已修复`、`部分修复`、`未修复`、`无法复现`、`不在本次范围`、`待客户确认`')
+    // The table is the customer's confirmation sheet: result and verification in their words.
+    expect(text).toContain('## 客户页写法（这张表是给客户签字确认的）')
+    expect(text).toContain('不写函数名、文件名、表名、接口路径')
+    expect(text).toContain('技术位置只进「内部记录」页')
+    // The status vocabulary is closed, customer-facing, and never flattered.
+    expect(text).toContain('`已完成`、`部分完成`、`未完成`、`无法复现`、`不在本次范围`、`待客户确认`')
     expect(text).toContain('**不许美化状态**')
     // Screenshots are before/after comparisons from files on disk.
     expect(text).toContain('「改前｜改后」并排对比图')
@@ -154,9 +158,14 @@ describe('@tianma/dsh-department-prompts', () => {
     expect(reader).toContain('任务明细')
     expect(reader).toContain('python -m pip install openpyxl Pillow')
     const builder = readFileSync(join(TECH_ASSET_ROOT, 'build_disposition.py'), 'utf8')
-    for (const header of ['("任务明细"', '("处置结果"', '("证明截图"', '("状态"']) {
+    for (const header of ['("任务明细"', '("处理结果"', '("验证情况"', '("证明截图"', '("状态"']) {
       expect(builder).toContain(header)
     }
+    // The client sheet keeps results; file positions move to the internal sheet.
+    expect(builder).toContain('create_sheet("内部记录")')
+    expect(builder).toContain('DEFAULT_STATUS = "已完成"')
+    expect(builder).toContain('STATUS_ALIASES = {"已修复": "已完成"')
+    expect(builder).toContain('缺少必填字段 verify')
     // The one-to-one check belongs to the script, not to the model's good intentions.
     expect(builder).toContain('处置表缺第')
     expect(builder).toContain('item %d 重复出现')

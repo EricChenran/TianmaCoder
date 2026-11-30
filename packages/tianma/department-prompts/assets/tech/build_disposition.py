@@ -5,8 +5,9 @@ build_disposition.py — 从 content.json 生成《改动任务处置表》xlsx�
 用法: python build_disposition.py content.json "客户名/改动任务处置表-客户名.xlsx"
 依赖: openpyxl、Pillow
 校验: 工单里每一项都必须有对应处置行（缺项、重复、越界一次列全后退出）
-版式: 八列（序号｜任务明细｜当前现象｜期望改动后｜处置结果｜改动位置｜证明截图｜状态），
-      「证明截图」列按改前/改后并排合成一张对比图（带标签与说明行）后嵌入，
+版式: 客户页八列（序号｜任务明细｜当前现象｜期望改动后｜处理结果｜验证情况｜证明截图｜状态），
+      「证明截图」列按改前/改后并排合成一张对比图（带标签与说明行）后嵌入；
+      技术位置另起「内部记录」页，不进客户页。
       A4 横向、按页宽缩放、冻结并随页重复的表头、页脚页码。
 """
 import json
@@ -36,21 +37,29 @@ from read_workorder import read_workorder  # noqa: E402  同目录脚本，读�
 
 SONG, HEI = "宋体", "黑体"
 BRAND = "帆远网络科技"
-DEFAULT_STATUS = "已修复"
+DEFAULT_STATUS = "已完成"
 
+# 客户页只写客户看得懂的结果；技术位置进第二页，不占客户视线。
 COLUMNS = [
     ("序号", 6, "center"),
     ("任务明细", 24, "left"),
     ("当前现象", 22, "left"),
     ("期望改动后", 22, "left"),
-    ("处置结果", 26, "left"),
-    ("改动位置", 16, "left"),
+    ("处理结果", 36, "left"),
+    ("验证情况", 24, "left"),
     ("证明截图", 46, "center"),
-    ("状态", 10, "center"),
+    ("状态", 12, "center"),
 ]
 (COL_INDEX, COL_TASK, COL_PHENOMENON, COL_EXPECTED,
- COL_HANDLING, COL_FILES, COL_PROOF, COL_STATUS) = range(8)
+ COL_RESULT, COL_VERIFY, COL_PROOF, COL_STATUS) = range(8)
 LAST_COL = get_column_letter(len(COLUMNS))
+
+# 第二页给团队留痕：客户页不出现文件路径与函数名。
+INTERNAL_COLUMNS = [
+    ("序号", 6, "center"),
+    ("任务明细", 30, "left"),
+    ("改动位置（文件:行号）", 64, "left"),
+]
 
 PX_PER_UNIT = 7
 CHINESE_PX = 14
@@ -67,13 +76,45 @@ THIN = Side(style="thin", color="BFBFBF")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
 STATUS_STYLE = {
-    "已修复": ("E6F4EA", "15803D"),
-    "部分修复": ("FFF4E5", "B45309"),
-    "未修复": ("FDECEA", "B91C1C"),
+    "已完成": ("E6F4EA", "15803D"),
+    "部分完成": ("FFF4E5", "B45309"),
+    "未完成": ("FDECEA", "B91C1C"),
     "无法复现": ("F3F4F6", "4B5563"),
     "不在本次范围": ("EDE9FE", "5B21B6"),
     "待客户确认": ("E8F0FE", "1D4ED8"),
 }
+
+# 工程口径的旧写法仍认，出表时统一成客户词。
+STATUS_ALIASES = {"已修复": "已完成", "部分修复": "部分完成", "未修复": "未完成"}
+
+# 客户页出现这些词，说明写成了工程语言；只提醒，不阻断出表。
+CLIENT_LANGUAGE_HINTS = (
+    "/", "\\", ".py", ".ts", ".vue", ".java", ".sql",
+    "函数", "接口", "SQL", "API", "数据库", "表结构", "组件",
+)
+
+
+def client_status(value, problems, position):
+    """把状态收到客户口径；旧词映射成新词，认不出的值计入校验问题。"""
+    text = str(value or "").strip() or DEFAULT_STATUS
+    text = STATUS_ALIASES.get(text, text)
+    if text not in STATUS_STYLE:
+        problems.append("第 %d 行的 status 不在口径内：%s（只写 %s）" % (
+            position, text, " / ".join(STATUS_STYLE)))
+    return text
+
+
+def warn_client_language(rows):
+    """客户页出现工程词时提醒改写；不阻断，因为处不处理由出表人判断。"""
+    for item, row, _images in rows:
+        text = row["handling"] + " " + row["verify"]
+        hits = [hint for hint in CLIENT_LANGUAGE_HINTS if hint in text]
+        if hits:
+            print(
+                "提醒：第 %d 项的处理结果/验证情况含技术词（%s）。客户页建议改成结果描述，"
+                "文件与行号写 files，脚本会放到「内部记录」页。" % (item, "、".join(hits)),
+                file=sys.stderr,
+            )
 FONT_CANDIDATES = ("C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/msyhbd.ttc",
                    "C:/Windows/Fonts/simhei.ttf", "/System/Library/Fonts/PingFang.ttc")
 
@@ -216,7 +257,9 @@ def validate(data, base_dir):
         else:
             seen[item] = position
         if not str(row.get("handling") or "").strip():
-            problems.append("第 %d 行缺少必填字段 handling（处置结果）" % position)
+            problems.append("第 %d 行缺少必填字段 handling（处理结果，客户语言）" % position)
+        if not str(row.get("verify") or "").strip():
+            problems.append("第 %d 行缺少必填字段 verify（验证情况，怎么复核的）" % position)
 
         source = order["items"][item - 1] if order and item and item <= len(order["items"]) else {}
         merged = {
@@ -224,8 +267,9 @@ def validate(data, base_dir):
             "phenomenon": str(row.get("phenomenon") or source.get("phenomenon") or "").strip(),
             "expected": str(row.get("expected") or source.get("expected") or "").strip(),
             "handling": str(row.get("handling") or "").strip(),
+            "verify": str(row.get("verify") or "").strip(),
             "files": str(row.get("files") or "").strip(),
-            "status": str(row.get("status") or "").strip() or DEFAULT_STATUS,
+            "status": client_status(row.get("status"), problems, position),
             "caption": str(row.get("caption") or "").strip(),
             "env": str(row.get("env") or "").strip(),
         }
@@ -290,11 +334,12 @@ def build(data, out_path, base_dir):
     cell.alignment = Alignment(horizontal="center", vertical="center")
     sheet.row_dimensions[1].height = 36
 
-    done = sum(1 for _item, row, _images in rows if row["status"] in ("已修复", "部分修复"))
+    done = sum(1 for _item, row, _images in rows if row["status"] == "已完成")
+    partial = sum(1 for _item, row, _images in rows if row["status"] == "部分完成")
     sheet.merge_cells("A2:%s2" % LAST_COL)
     cell = sheet["A2"]
-    cell.value = "客户：%s　　编制单位：%s　　生成日期：%s　　工单任务：%d 项　　已处置：%d 项" % (
-        customer, str(data.get("author") or BRAND), stamp, len(rows), done)
+    cell.value = "客户：%s　　编制单位：%s　　生成日期：%s　　工单任务：%d 项　　已完成：%d 项　　部分完成：%d 项" % (
+        customer, str(data.get("author") or BRAND), stamp, len(rows), done, partial)
     cell.font = font(10, color="595959")
     cell.alignment = Alignment(horizontal="center", vertical="center")
     sheet.row_dimensions[2].height = 20
@@ -327,7 +372,7 @@ def build(data, out_path, base_dir):
                 cell.font = font(11, bold=True, color=color)
             else:
                 key = {COL_TASK: "task", COL_PHENOMENON: "phenomenon", COL_EXPECTED: "expected",
-                       COL_HANDLING: "handling", COL_FILES: "files"}[index]
+                       COL_RESULT: "handling", COL_VERIFY: "verify"}[index]
                 cell = sheet.cell(row=position, column=index + 1, value=row[key] or "—")
                 cell.font = font(11)
             cell.border = BORDER
@@ -368,11 +413,36 @@ def build(data, out_path, base_dir):
         sheet.row_dimensions[position].height = min(ROW_HEIGHT_MAX, max(26, max(heights)))
         position += 1
 
+    # 客户页写完再补内部页：技术位置只留痕，不进客户视线。
+    internal = workbook.create_sheet("内部记录")
+    for index, (_header, width, _align) in enumerate(INTERNAL_COLUMNS, start=1):
+        internal.column_dimensions[get_column_letter(index)].width = width
+    for index, (header, _width, align) in enumerate(INTERNAL_COLUMNS, start=1):
+        cell = internal.cell(row=1, column=index, value=header)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.border = BORDER
+        cell.alignment = Alignment(horizontal=align, vertical="center", wrap_text=True)
+    internal.row_dimensions[1].height = 26
+    for offset, (item, row, _images) in enumerate(rows, start=2):
+        values = (item, row["task"] or "—", row["files"] or "—")
+        for index, value in enumerate(values, start=1):
+            cell = internal.cell(row=offset, column=index, value=value)
+            cell.font = font(11)
+            cell.border = BORDER
+            cell.alignment = Alignment(
+                horizontal="center" if index == 1 else "left", vertical="top", wrap_text=True)
+    internal.freeze_panes = "A2"
+    internal.page_setup.orientation = "landscape"
+    internal.page_setup.fitToWidth = 1
+    internal.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+
     last_data_row = position - 1
     sheet.merge_cells("A%d:%s%d" % (position, LAST_COL, position))
     cell = sheet.cell(row=position, column=1)
-    cell.value = ("说明：本表逐项对应工单第 1~%d 项，未覆盖即视为未处置；「证明截图」为改前/改后对比，"
-                  "无可截图变化时写明原因；状态口径为 %s。" % (len(rows), " / ".join(STATUS_STYLE)))
+    cell.value = ("说明：本表按工单逐项对应（第 1~%d 项）；「处理结果」写改后客户可感知的变化与使用方式，"
+                  "「验证情况」写复核依据；技术位置与命令见「内部记录」页；状态口径为 %s。"
+                  "请对照「证明截图」逐项确认，有异议在对应行注明。" % (len(rows), " / ".join(STATUS_STYLE)))
     cell.font = font(9, color="808080")
     cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
     sheet.row_dimensions[position].height = 26
@@ -389,6 +459,7 @@ def build(data, out_path, base_dir):
     sheet.oddFooter.center.text = "第 &P 页 共 &N 页"
     sheet.oddFooter.center.size = 9
 
+    warn_client_language(rows)
     workbook.save(out_path)
     shutil.rmtree(scratch, ignore_errors=True)
     print("OK 已生成 %s（%d 项任务全部对上，%d 张对比图）" % (out_path, len(rows), placed))

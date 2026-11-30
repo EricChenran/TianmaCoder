@@ -68,7 +68,7 @@ The 公文 skill is published the same way into `<harness home>/department/skill
 | [`src/toolbox.ts`](src/toolbox.ts) | Script publication and the `DSH_DEPARTMENT_<DEPARTMENT>_TOOLS` contributor |
 | [`src/skill.ts`](src/skill.ts) | Skill publication and the bundled `official-doc`, `bootstrapmb-template-fetch`, `demo-video`, `ui-confirmation-doc`, and `proposal-doc` providers |
 | [`assets/business/`](assets/business) | The packaged document scripts: `gen_doc.py`, `gen_quote.py`, `gen_workorder.py`, `add_watermark.py`, `to_pdf.py`, `open_folder.py` |
-| [`assets/tech/`](assets/tech) | The packaged disposition scripts: `read_workorder.py` (reads a work order into JSON) and `build_disposition.py` (writes the item-for-item disposition table and composes each before/after comparison) |
+| [`assets/tech/`](assets/tech) | The packaged disposition scripts: `read_workorder.py` (reads a work order into JSON) and `build_disposition.py` (writes the client confirmation sheet — result and verification in customer language, file positions on a separate 内部记录 sheet — and composes each before/after comparison) |
 | [`skills/official-doc/`](skills/official-doc) | The packaged 公文 skill: `SKILL.md`, `scripts/gen_doc.py`, `assets/logo_light.png` |
 | [`skills/bootstrapmb-template-fetch/`](skills/bootstrapmb-template-fetch) | The packaged template-fetch skill (both departments): `SKILL.md`, `scripts/download-bootstrapmb.ps1`, `references/*` |
 | [`skills/demo-video/`](skills/demo-video) | The packaged demo-video skill (技术部 only): `SKILL.md` routing a web half (`web/scripts/webdemo.mjs`, `web/scripts/core/*.mjs`, `web/references/*`) and a mini program half (`miniprogram/scripts/*`, `miniprogram/references/*`) |
@@ -105,7 +105,7 @@ One literal system-prompt section, `tianma:department`, carrying the selected de
 
 #### Token effect
 
-About 7,600 tokens for 技术部, 4,200 tokens for 商务部, 300 tokens for 招投标专员, and 720 tokens for 测试员 at the 4-chars/token heuristic, once per request as part of the system prompt and unchanged across turns. A mode a user does not select costs nothing.
+About 7,800 tokens for 技术部, 4,200 tokens for 商务部, 300 tokens for 招投标专员, and 720 tokens for 测试员 at the 4-chars/token heuristic, once per request as part of the system prompt and unchanged across turns. A mode a user does not select costs nothing.
 
 #### KV Cache effect
 

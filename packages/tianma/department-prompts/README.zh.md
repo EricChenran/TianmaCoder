@@ -68,7 +68,7 @@ kind: "package-reference"
 | [`src/toolbox.ts`](src/toolbox.ts) | 脚本发布与 `DSH_DEPARTMENT_<部门>_TOOLS` 贡献者 |
 | [`src/skill.ts`](src/skill.ts) | 技能发布与随包 `official-doc`、`bootstrapmb-template-fetch`、`demo-video`、`ui-confirmation-doc`、`proposal-doc` 提供方 |
 | [`assets/business/`](assets/business) | 随包交付的文档脚本：`gen_doc.py`、`gen_quote.py`、`gen_workorder.py`、`add_watermark.py`、`to_pdf.py`、`open_folder.py` |
-| [`assets/tech/`](assets/tech) | 随包交付的工单处置脚本：`read_workorder.py`（读工单成 JSON）、`build_disposition.py`（出逐项对上的处置表，并把改前/改后截图合成对比图） |
+| [`assets/tech/`](assets/tech) | 随包交付的工单处置脚本：`read_workorder.py`（读工单成 JSON）、`build_disposition.py`（出逐项对上的客户确认表——处理结果与验证情况用客户语言，改动位置另起「内部记录」页——并把改前/改后截图合成对比图） |
 | [`skills/official-doc/`](skills/official-doc) | 随包交付的公文技能：`SKILL.md`、`scripts/gen_doc.py`、`assets/logo_light.png` |
 | [`skills/bootstrapmb-template-fetch/`](skills/bootstrapmb-template-fetch) | 随包交付的模板源码抓取技能（两部门共有）：`SKILL.md`、`scripts/download-bootstrapmb.ps1`、`references/*` |
 | [`skills/demo-video/`](skills/demo-video) | 随包交付的演示视频技能（仅技术部）：`SKILL.md` 按录制对象分流，Web 半边 `web/scripts/webdemo.mjs` 与 `web/scripts/core/*.mjs`、`web/references/*`，小程序半边 `miniprogram/scripts/*`、`miniprogram/references/*` |
@@ -105,7 +105,7 @@ kind: "package-reference"
 
 #### Token 影响
 
-按 4 字符/token 的启发式估计，技术部约 7,600 token、商务部约 4,200 token、招投标专员约 300 token、测试员约 720 token，作为系统提示词的一部分每请求一次、跨轮不变。用户未选择的模式不产生任何开销。
+按 4 字符/token 的启发式估计，技术部约 7,800 token、商务部约 4,200 token、招投标专员约 300 token、测试员约 720 token，作为系统提示词的一部分每请求一次、跨轮不变。用户未选择的模式不产生任何开销。
 
 #### KV 缓存影响
 
