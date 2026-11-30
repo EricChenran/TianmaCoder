@@ -335,6 +335,11 @@ describe('@tianma/dsh-department-prompts', () => {
     expect(text).toContain('功能预留')
     expect(text).toContain('文件路径:行号')
     expect(text).toContain('未验证')
+    // Independent test units run through parallel subagents; shared resources serialize.
+    expect(text).toContain('## 三、并行测试（默认开子 Agent）')
+    expect(text).toContain('拆成并行子 Agent 同时跑')
+    expect(text).toContain('任一项共享即串行')
+    expect(text).toContain('主 Agent 复核')
     // Verification only; fixing business code needs an explicit request.
     expect(text).toContain('默认只新增测试与文档')
     // The 实施方案 skill belongs to the 商务部 and 招投标专员 rows alone.
