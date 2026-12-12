@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, isInaccessible, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { allowAllAccess, bindSnapshotSelector, makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
+import { bindSnapshotSelector, makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -174,11 +174,9 @@ function mount(
     useSessionStatus: select => select(new Map()),
     useSessionRetainInfo: () => undefined,
     useResource: () => { throw new Error('The task manager does not load document resources') },
-    ...allowAllAccess,
     onDelete: vi.fn<TaskManagerPageProps['onDelete']>(async () => 'deleted'),
     onRetry: vi.fn(async () => {}),
     onNewTask: vi.fn(),
-    onClearEnded: vi.fn(async () => {}),
     onUpdateTiming: vi.fn<TaskManagerPageProps['onUpdateTiming']>(async ({ expected }) => ({
       ok: true, value: { id: expected.id, updated: false, record: expected },
     })),
@@ -892,24 +890,6 @@ describe('Task manager catalog', () => {
     expect(screen.getByRole('button', { name: en['statusFilter.all'] }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('renders a decorative document-and-clock illustration in an empty catalog', () => {
-    mount({ records: [], status: 'ready' })
-    const illustration = screen.getByRole('status').querySelector('svg')
-    expect(illustration?.getAttribute('aria-hidden')).toBe('true')
-    expect(illustration?.getAttribute('focusable')).toBe('false')
-    expect(illustration?.getAttribute('viewBox')).toBe('0 0 170 170')
-    const paths = illustration?.querySelectorAll('path')
-    expect(paths).toHaveLength(20)
-    // Roles follow the approved artwork's paint order, including overlapping paper and clock layers.
-    expect(paths?.[0]?.getAttribute('fill')).toBe('var(--dsw-alias-illustration-background)')
-    expect(paths?.[2]?.getAttribute('fill')).toBe('var(--dsw-alias-illustration-backing)')
-    expect(paths?.[3]?.getAttribute('fill')).toBe('var(--dsw-alias-illustration-surface)')
-    expect(paths?.[10]?.getAttribute('fill')).toBe('var(--dsw-alias-illustration-shadow)')
-    expect(paths?.[17]?.getAttribute('fill')).toBe('var(--dsw-alias-illustration-detail)')
-    expect(paths?.[18]?.getAttribute('fill')).toBe('var(--dsw-alias-illustration-inset)')
-    expect(emptyNewTaskButton().textContent).toBe(en['empty.action'])
-  })
-
   it('distinguishes an empty catalog, loading, and a failed read', () => {
     const h = mount({ records: [], status: 'loading' })
     expect(screen.getByRole('status', { name: en['list.loading'] }).textContent).toBe('')
@@ -940,168 +920,6 @@ describe('Task manager catalog', () => {
     expect(taskNames()).toHaveLength(3)
     expect(screen.getByRole('complementary', { name: en['detail.label'] })).toBeDefined()
     expect(screen.getByRole('alert').textContent).toBe(en['list.error'])
-  })
-})
-
-describe('clearing inactive tasks', () => {
-  // A distinct identity: the module's `ended` case reuses the active row's id.
-  const endedTask: ScheduleCatalogEntry = {
-    ...ended, id: 'task-ended' as ScheduleId, title: 'Ended summary', prompt: 'Ended summary',
-  }
-  const anotherEnded: ScheduleCatalogEntry = {
-    ...ended, id: 'task-ended-two' as ScheduleId, title: 'Ended report', prompt: 'Ended report',
-  }
-
-  /** The heading's action pair, left to right. */
-  function creationActions(): HTMLElement {
-    return document.querySelector<HTMLElement>(`.${css.creationActions!}`)!
-  }
-
-  it('offers the cleanup beside New only while the catalog holds an ended task', () => {
-    const h = mount()
-    expect(within(creationActions()).queryByRole('button', { name: en['clear.action'] })).toBeNull()
-    h.update({ records: [...records, endedTask] })
-    // The cleanup sits left of the primary action, which keeps the row's end.
-    expect(within(creationActions()).getAllByRole('button').map(button => button.textContent))
-      .toEqual([en['clear.action'], en['new.action']])
-    // An ended task that the current view filters out still offers the cleanup.
-    fireEvent.click(screen.getByRole('button', { name: en['status.active'] }))
-    expect(screen.queryByRole('button', { name: 'Ended summary' })).toBeNull()
-    expect(within(creationActions()).getByRole('button', { name: en['clear.action'] })).toBeDefined()
-  })
-
-  it('states the complete ended set in the confirmation, not the filtered rows', () => {
-    mount({ records: [...records, endedTask, anotherEnded] })
-    fireEvent.change(screen.getByRole('searchbox', { name: en['search.label'] }), {
-      target: { value: 'Send summary' },
-    })
-    expect(taskNames()).toEqual(['Send summary'])
-    fireEvent.click(screen.getByRole('button', { name: en['clear.action'] }))
-    const dialog = screen.getByRole('dialog', { name: en['clear.title'] })
-    expect(within(dialog).getByText(en['clear.description'])).toBeDefined()
-    expect(within(dialog).getByText(en['clear.count.other'].replace('{count}', '2'))).toBeDefined()
-  })
-
-  it('removes nothing when the confirmation is dismissed', () => {
-    const h = mount({ records: [at, endedTask] })
-    fireEvent.click(screen.getByRole('button', { name: en['clear.action'] }))
-    fireEvent.click(screen.getByRole('button', { name: en['delete.cancel'] }))
-    expect(screen.queryByRole('dialog', { name: en['clear.title'] })).toBeNull()
-    expect(h.props.onClearEnded).not.toHaveBeenCalled()
-  })
-
-  it('keeps the confirmation open until the settled removal, then returns focus', async () => {
-    const pending = Promise.withResolvers<undefined>()
-    const onClearEnded = vi.fn(() => pending.promise)
-    mount({ records: [at, endedTask] }, en, { onClearEnded })
-    const trigger = screen.getByRole('button', { name: en['clear.action'] })
-    // A pointer press focuses the control in the browser; jsdom leaves focus alone.
-    trigger.focus()
-    fireEvent.click(trigger)
-    const dialog = screen.getByRole('dialog', { name: en['clear.title'] })
-    const confirm = within(dialog).getByRole('button', { name: en['clear.confirm'] })
-    confirm.focus()
-    fireEvent.click(confirm)
-    expect(onClearEnded).toHaveBeenCalledOnce()
-
-    const running = screen.getByRole('dialog', { name: en['clear.title'] })
-    const runningButton = within(running).getByRole('button', { name: en['clear.pending'] })
-    // The pressed control keeps the focus and reads as busy; disabling it would
-    // hand focus to the document body mid-removal.
-    expect(runningButton.getAttribute('aria-disabled')).toBe('true')
-    expect(document.activeElement).toBe(runningButton)
-    expect(within(running).getByRole('button', { name: en['delete.cancel'] }).hasAttribute('disabled')).toBe(true)
-    // A second press while the removal runs must not start another request.
-    fireEvent.click(runningButton)
-    expect(onClearEnded).toHaveBeenCalledOnce()
-    // The confirmation is the only place that states the removal still runs, so
-    // the Escape that would close it waits for the outcome.
-    fireEvent.keyDown(running, { key: 'Escape' })
-    expect(screen.getByRole('dialog', { name: en['clear.title'] })).toBe(running)
-
-    await act(async () => { pending.resolve(undefined) })
-    expect(screen.queryByRole('dialog', { name: en['clear.title'] })).toBeNull()
-    expect(document.activeElement).toBe(trigger)
-  })
-
-  it('falls back to the page heading when the settled cleanup hides its trigger', async () => {
-    const pending = Promise.withResolvers<undefined>()
-    const onClearEnded = vi.fn(() => pending.promise)
-    const h = mount({ records: [at, endedTask] }, en, { onClearEnded })
-    const trigger = screen.getByRole('button', { name: en['clear.action'] })
-    trigger.focus()
-    fireEvent.click(trigger)
-    fireEvent.click(screen.getByRole('button', { name: en['clear.confirm'] }))
-    // The acknowledged removal's readback drops the ended rows, and with them the
-    // trigger the Modal captured when it opened.
-    act(() => { h.update({ records: [at] }) })
-    expect(screen.queryByRole('button', { name: en['clear.action'] })).toBeNull()
-    await act(async () => { pending.resolve(undefined) })
-    expect(screen.queryByRole('dialog', { name: en['clear.title'] })).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
-  })
-
-  it('keeps focus in the confirmation when the selected task disappears behind it', () => {
-    const h = mount({ records: [at, endedTask] })
-    fireEvent.click(screen.getByRole('button', { name: 'Ended summary' }))
-    expect(screen.getByRole('complementary', { name: en['detail.label'] })).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: en['clear.action'] }))
-    const dialog = screen.getByRole('dialog', { name: en['clear.title'] })
-    // A refresh drops the selected task while the confirmation is open; closing
-    // the detail must not take the focus out of the dialog.
-    act(() => { h.update({ records: [at] }) })
-    expect(screen.queryByRole('complementary', { name: en['detail.label'] })).toBeNull()
-    expect(dialog.contains(document.activeElement)).toBe(true)
-    fireEvent.keyDown(dialog, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: en['clear.title'] })).toBeNull()
-    // The row that held the focus is gone with the detail, so the heading takes it.
-    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
-  })
-
-  it('falls back to the page heading when another cleanup removes the trigger', () => {
-    const h = mount({ records: [at, endedTask] })
-    const trigger = screen.getByRole('button', { name: en['clear.action'] })
-    trigger.focus()
-    fireEvent.click(trigger)
-    // Another client's cleanup removes the ended rows while this confirmation
-    // is open, so the control the Modal captured is unmounted too.
-    act(() => { h.update({ records: [at] }) })
-    expect(screen.queryByRole('button', { name: en['clear.action'] })).toBeNull()
-    fireEvent.keyDown(screen.getByRole('dialog', { name: en['clear.title'] }), { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: en['clear.title'] })).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
-  })
-
-  it('focuses the rebuilt trigger when the dialog closes', () => {
-    const h = mount({ records: [at, endedTask] })
-    fireEvent.click(screen.getByRole('button', { name: en['clear.action'] }))
-    // Another client clears the ended rows, then a delivery ends one more while
-    // the confirmation stays open: the trigger unmounts and a new one mounts.
-    act(() => { h.update({ records: [at] }) })
-    act(() => { h.update({ records: [at, anotherEnded] }) })
-    const rebuilt = screen.getByRole('button', { name: en['clear.action'] })
-    fireEvent.keyDown(screen.getByRole('dialog', { name: en['clear.title'] }), { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: en['clear.title'] })).toBeNull()
-    expect(document.activeElement).toBe(rebuilt)
-  })
-
-  it('closes only the confirmation on Escape while a task detail is open', () => {
-    mount({ records: [at, endedTask] })
-    fireEvent.click(screen.getByRole('button', { name: 'Review release' }))
-    const detail = screen.getByRole('complementary', { name: en['detail.label'] })
-    fireEvent.click(screen.getByRole('button', { name: en['clear.action'] }))
-    const dialog = screen.getByRole('dialog', { name: en['clear.title'] })
-    fireEvent.keyDown(dialog, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: en['clear.title'] })).toBeNull()
-    expect(screen.getByRole('complementary', { name: en['detail.label'] })).toBe(detail)
-  })
-
-  it('states the cleanup and its confirmation in Chinese', () => {
-    mount({ records: [at, endedTask] }, zh)
-    fireEvent.click(screen.getByRole('button', { name: zh['clear.action'] }))
-    const dialog = screen.getByRole('dialog', { name: zh['clear.title'] })
-    expect(within(dialog).getByText(zh['clear.count.one'].replace('{count}', '1'))).toBeDefined()
-    expect(within(dialog).getByRole('button', { name: zh['clear.confirm'] })).toBeDefined()
   })
 })
 
@@ -1780,7 +1598,6 @@ describe('Task manager details', () => {
       useResource={unread}
       useSessionStatus={unread}
       useSessionRetainInfo={unread}
-      {...allowAllAccess}
     />)
   }
 
@@ -3942,10 +3759,6 @@ describe('Mock detail metrics shared with the task list', () => {
     expect(heading).toMatch(/font-size:\s*14px;/)
     expect(heading).toMatch(/font-weight:\s*400;/)
     expect(rule('emptyGlyph')).toMatch(/margin-bottom:\s*12px;/)
-    expect(rule('emptyIllustration')).toMatch(/width:\s*110px;/)
-    expect(rule('emptyIllustration')).toMatch(/max-width:\s*100%;/)
-    expect(rule('emptyIllustration')).toMatch(/height:\s*auto;/)
-    expect(rule('emptyIllustration')).toMatch(/margin-bottom:\s*12px;/)
     // The mock's `.empty h3 + .btn`.
     expect(rule('emptyAction')).toMatch(/margin-top:\s*16px;/)
   })
@@ -3977,12 +3790,11 @@ describe('Mock detail metrics shared with the task list', () => {
     )
     // The Plugins toolbar's Add-plugin capsule, repeated by the creation action.
     expect(rule('creationActions')).toMatch(/gap:\s*16px;/)
-    // The New action and the bulk cleanup share this capsule geometry.
-    const headerAction = rule('headerAction')
-    expect(headerAction).toMatch(/height:\s*32px;/)
-    expect(headerAction).toMatch(/font-size:\s*13px;/)
-    expect(headerAction).toMatch(/padding:\s*0 12px;/)
-    expect(headerAction).toMatch(/border-radius:\s*16px;/)
+    const newButton = rule('newButton')
+    expect(newButton).toMatch(/height:\s*32px;/)
+    expect(newButton).toMatch(/font-size:\s*13px;/)
+    expect(newButton).toMatch(/padding:\s*0 12px;/)
+    expect(newButton).toMatch(/border-radius:\s*16px;/)
     const headingTitle = /\.pageHeading h1\s*\{([^}]*)\}/.exec(stylesheet)?.[1] ?? ''
     // The first-level title step is the Plugins page's `pageTitle`, not the
     // mock's larger page heading; the equality case below pins that pair.

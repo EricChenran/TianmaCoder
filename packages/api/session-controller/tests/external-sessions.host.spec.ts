@@ -14,7 +14,7 @@ import SessionStore, { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/ds
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import { SessionPersistenceRevision } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
-import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { generationLogFilename, sessionDir } from '@deepseek-ai/dsh-session-persistence-jsonl/src/format.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ExternalSessionWatch, type ExternalSessionSource } from '../src/discovery.ts'
