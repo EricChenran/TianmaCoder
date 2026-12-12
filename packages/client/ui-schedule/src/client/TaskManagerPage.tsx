@@ -78,15 +78,13 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
   useEffect(() => {
     // The detail focuses its own panel; with nothing selected, focus returns
     // to the row that opened it, or to the page heading once that row is gone.
-    // An open confirmation owns the focus until it closes, even when a refresh
-    // drops the selected task behind it.
-    if (selectedId !== null || clearConfirm) return
+    if (selectedId !== null) return
     if (rowRef.current !== null) {
       const target = rowRef.current.isConnected ? rowRef.current : headingRef.current
       target?.focus()
       rowRef.current = null
     }
-  }, [selectedId, clearConfirm])
+  }, [selectedId])
 
   useEffect(() => {
     if (status !== 'ready') return
